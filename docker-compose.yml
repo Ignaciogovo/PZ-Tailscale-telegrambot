@@ -57,6 +57,10 @@ services:
     environment:
       ALLOWED_CONTAINER: project-zomboid
       PROXY_PORT: "2375"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - pz-internal
 
@@ -68,11 +72,18 @@ services:
     build: ./bot
     container_name: pz-telegram-bot
     restart: unless-stopped
-    env_file:
-      - .env
+    # Mínimo privilegio: el bot solo recibe las variables que usa, no todo
+    # el .env (que incluye contraseñas de admin/RCON del servidor).
     environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Define TELEGRAM_BOT_TOKEN en .env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?Define TELEGRAM_CHAT_ID en .env}
+      SERVER_NAME: ${SERVER_NAME:-server-zomboid}
       PZ_DB_PATH: /pz-data/db/${SERVER_NAME:-server-zomboid}.db
       DOCKER_HOST: http://docker-socket-proxy:2375
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./data/project-zomboid/server-data:/pz-data:ro
     depends_on:
