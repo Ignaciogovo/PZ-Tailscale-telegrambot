@@ -16,10 +16,12 @@ DOCKER_SOCKET = "/var/run/docker.sock"
 RCON_CONFIG = "/home/steam/server/rcon.yml"
 MAX_COMMAND_LENGTH = 200
 
+# Solo los comandos que usa el bot. Fuera quit/servermsg/adduser: el bot no
+# los necesita y adduser dejaba la contraseña en el log del proxy.
 ALLOWED_RCON_COMMANDS = {
-    "players", "save", "quit", "servermsg",
+    "players", "save",
     "kickuser", "banid", "unbanid",
-    "adduser", "setaccesslevel", "removeuserfromwhitelist",
+    "setaccesslevel", "removeuserfromwhitelist",
 }
 
 VALID_ROLES = {"admin", "moderator", "user", "observer", "gm"}
@@ -63,20 +65,15 @@ def validate_rcon_command(command: str) -> tuple[bool, str]:
     if base not in ALLOWED_RCON_COMMANDS:
         return False, f"Comando no permitido: {base}"
 
-    if base in ("kickuser", "removeuserfromwhitelist"):
-        if len(parts) < 2 or not RE_USERNAME.match(parts[1]):
-            return False, f"Username inválido para {base}"
-    elif base == "banid":
-        if len(parts) < 2 or not RE_STEAM_ID.match(parts[1]):
-            return False, "Steam ID inválido (17 dígitos)"
-    elif base == "unbanid":
-        if len(parts) < 2 or not RE_STEAM_ID.match(parts[1]):
-            return False, "Steam ID inválido (17 dígitos)"
-    elif base == "adduser":
-        if len(parts) < 3 or not RE_USERNAME.match(parts[1]):
-            return False, "Uso: adduser <username> <password>"
-        if len(parts[2]) < 4 or len(parts[2]) > 64:
-            return False, "Password debe tener 4-64 caracteres"
+    if base in ("players", "save"):
+        if len(parts) != 1:
+            return False, f"Uso: {base} (sin argumentos)"
+    elif base in ("kickuser", "removeuserfromwhitelist"):
+        if len(parts) != 2 or not RE_USERNAME.match(parts[1]):
+            return False, f"Uso: {base} <username>"
+    elif base in ("banid", "unbanid"):
+        if len(parts) != 2 or not RE_STEAM_ID.match(parts[1]):
+            return False, f"Uso: {base} <steam_id de 17 dígitos>"
     elif base == "setaccesslevel":
         if len(parts) != 3:
             return False, "Uso: setaccesslevel <username> <role>"
@@ -113,29 +110,33 @@ def docker_exec_rcon(command: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def extract_container_name(path: str) -> str | None:
-    match = re.search(r'/containers/([^/?]+)', path)
-    return match.group(1) if match else None
+# Lista blanca exacta método+ruta: lo único que el bot necesita de la API
+# de Docker. Antes se permitía todo lo que no llevara /containers/<otro>,
+# incluido exec/archive/DELETE sobre el propio PZ y endpoints generales
+# como /build, /images/create o /volumes/create (= control del host).
+ALLOWED_ROUTES = {
+    ("GET", "/_ping"),
+    ("HEAD", "/_ping"),
+    ("POST", "/rcon"),
+    ("GET", f"/containers/{ALLOWED_CONTAINER}/json"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/start"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/stop"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/restart"),
+}
+
+RE_VERSION_PREFIX = re.compile(r'^/v\d+\.\d+')
 
 
-def is_allowed(path: str) -> tuple[bool, str]:
-    if path == '/_ping' or path.endswith('/_ping'):
-        return True, "Ping"
-    if path == '/rcon':
-        return True, "RCON"
-    if path.endswith('/containers/json') or path.endswith('/containers'):
-        return True, "List"
-    container = extract_container_name(path)
-    if container:
-        if container == ALLOWED_CONTAINER:
-            return True, f"OK: {container}"
-        return False, f"Bloqueado: {container}"
-    return True, "General"
+def is_allowed(method: str, path: str) -> tuple[bool, str]:
+    ruta = RE_VERSION_PREFIX.sub('', path.split('?', 1)[0])
+    if (method, ruta) in ALLOWED_ROUTES:
+        return True, f"OK: {method} {ruta}"
+    return False, f"No está en la lista blanca: {method} {ruta}"
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
     def handle_request(self):
-        allowed, reason = is_allowed(self.path)
+        allowed, reason = is_allowed(self.command, self.path)
         if not allowed:
             logger.warning(f"BLOQUEADO: {self.command} {self.path} - {reason}")
             self._send_json(403, {"message": f"Forbidden: {reason}"})
@@ -173,11 +174,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         command = body.get("command", "").strip()
         valid, msg = validate_rcon_command(command)
         if not valid:
-            logger.warning(f"RCON rechazado: {msg} | cmd={command!r}")
+            logger.warning(f"RCON rechazado: {msg}")
             self._send_json(400, {"message": msg})
             return
 
-        logger.info(f"RCON ejecutando: {command}")
+        logger.info(f"RCON ejecutando: {command.split()[0]}")
         ok, output = docker_exec_rcon(command)
         if ok:
             logger.info(f"RCON resultado: {output[:200]}")
