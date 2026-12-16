@@ -3,7 +3,7 @@ import re
 import json
 import logging
 import socket
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.client import HTTPConnection, OK
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -39,6 +39,18 @@ class UnixHTTPConnection(HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.uds_path)
+
+
+def docker_timeout_for(path: str) -> int:
+    # stop/restart se piden con t=30: Docker puede tardar algo más de 30 s
+    # en responder (espera al apagado limpio y luego mata el contenedor).
+    # Con el timeout genérico de 30 s el proxy cortaba justo ahí y el bot
+    # recibía un falso error aunque el apagado hubiera ido bien. El bot
+    # espera 60 s, así que 55 deja margen sin colgar la petición.
+    route = path.split("?", 1)[0]
+    if route.endswith(("/stop", "/restart")):
+        return 55
+    return 30
 
 
 def docker_request(method, path, body=None, timeout=30):
@@ -152,7 +164,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
             content_length = int(self.headers.get('Content-Length', 0))
             body = self.rfile.read(content_length).decode() if content_length > 0 else None
 
-            status, data = docker_request(self.command, self.path, body=body)
+            status, data = docker_request(self.command, self.path, body=body,
+                                          timeout=docker_timeout_for(self.path))
 
             self.send_response(status)
             self.send_header('Content-Type', 'application/json')
@@ -205,9 +218,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
         logger.info(f"{self.client_address[0]} - {format % args}")
 
 
+def make_server(port: int = PROXY_PORT) -> ThreadingHTTPServer:
+    # Threading: una operación lenta (stop/restart, un RCON que tarda)
+    # no debe bloquear el resto de peticiones, p. ej. consultar el estado.
+    return ThreadingHTTPServer(('0.0.0.0', port), ProxyHandler)
+
+
 if __name__ == '__main__':
     logger.info(f"Iniciando proxy Docker en puerto {PROXY_PORT}")
     logger.info(f"Contenedor permitido: {ALLOWED_CONTAINER}")
     logger.info(f"RCON whitelist: {sorted(ALLOWED_RCON_COMMANDS)}")
-    server = HTTPServer(('0.0.0.0', PROXY_PORT), ProxyHandler)
-    server.serve_forever()
+    make_server().serve_forever()
