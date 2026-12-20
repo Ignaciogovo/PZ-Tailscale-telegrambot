@@ -8,3 +8,4 @@ data/project-zomboid/
 
 docs/server.ini
 docs/mods-referencia.md
+__pycache__/
