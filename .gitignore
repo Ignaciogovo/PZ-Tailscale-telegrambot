@@ -5,7 +5,14 @@ estado-docker.txt
 test-results.txt
 
 data/project-zomboid/
+__pycache__/
 
+# Documentación y notas personales (solo en local)
 docs/server.ini
 docs/mods-referencia.md
-__pycache__/
+docs/analisis-mods-b42.md
+docs/presets-estilos-juego.md
+docs/cambios-configuracion-partida.md
+docs/anticheat-y-skills.md
+AGENTS.md
+pendientes.md
