@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 ALLOWED_CHAT_IDS = [int(x) for x in os.getenv("TELEGRAM_CHAT_ID", "").split(",") if x.strip()]
+ALLOWED_USER_IDS = [int(x) for x in os.getenv("TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()]
 
 async def safe_edit(query, text, reply_markup=None):
     try:
@@ -22,7 +23,11 @@ async def safe_edit(query, text, reply_markup=None):
             raise
 
 def authorized(update: Update) -> bool:
-    return update.effective_chat.id in ALLOWED_CHAT_IDS
+    if not update.effective_chat or update.effective_chat.id not in ALLOWED_CHAT_IDS:
+        return False
+    if ALLOWED_USER_IDS:
+        return bool(update.effective_user and update.effective_user.id in ALLOWED_USER_IDS)
+    return True
 
 def status_text(online: bool, status: str) -> str:
     if status == "starting":
@@ -78,16 +83,23 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         try:
             all_users = get_all_users()
-            connected = get_players_fast()
+            try:
+                connected = get_players_fast()
+                rcon_ok = True
+            except ConnectionError:
+                connected = []
+                rcon_ok = False
             connected_names = {p["name"] for p in connected}
             banned_ids = get_banned_steamids()
             
             if not all_users:
                 text = "👥 USUARIOS\n\nNo hay usuarios registrados"
+                if not rcon_ok:
+                    text += "\n\n⚠️ No se pudo verificar estado de conexión (RCON caído)"
             else:
                 text = f"👥 USUARIOS ({len(all_users)})\n\n"
-                if not connected:
-                    text += "⚠️ No se pudo verificar estado de conexión\n\n"
+                if not rcon_ok:
+                    text += "⚠️ No se pudo verificar estado de conexión (RCON caído)\n\n"
                 for u in all_users:
                     is_connected = u["username"] in connected_names
                     is_banned = u["steamid"] in banned_ids
@@ -115,7 +127,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await safe_edit(query, f"❌ Usuario {username} no encontrado", reply_markup=main_menu(online))
                 return
             
-            connected = get_players_fast()
+            try:
+                connected = get_players_fast()
+            except ConnectionError:
+                connected = []
             connected_names = {p["name"] for p in connected}
             banned_ids = get_banned_steamids()
             

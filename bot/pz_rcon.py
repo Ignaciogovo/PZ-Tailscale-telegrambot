@@ -12,7 +12,7 @@ PZ_DB_PATH = os.getenv("PZ_DB_PATH", "/pz-data/db/server-zomboid.db")
 PZ_CONTAINER = os.getenv("PZ_CONTAINER", "project-zomboid")
 DOCKER_HOST = os.getenv("DOCKER_HOST", "http://127.0.0.1:2375")
 
-VALID_ROLES = {"admin", "moderator", "user", "observer", "gm"}
+VALID_ROLES = {"admin", "moderator", "overseer", "user", "observer", "gm"}
 
 def validate_username(username: str) -> bool:
     if not username or len(username) > 32:
@@ -49,9 +49,9 @@ def rcon_call(command: str) -> str:
 
 def get_players_fast() -> list[dict]:
     result = rcon_exec("players", timeout=8)
-    if result is not None:
-        return _parse_players(result)
-    return []
+    if result is None:
+        raise ConnectionError("RCON no disponible")
+    return _parse_players(result)
 
 def _parse_players(response: str) -> list[dict]:
     players = []
