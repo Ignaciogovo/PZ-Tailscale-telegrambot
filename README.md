@@ -106,6 +106,8 @@ Cuando aparezca `*** SERVER STARTED ***`, el servidor está listo.
 | Reiniciar | `docker compose restart projectzomboid` |
 | Reiniciar mundo/personajes | `./scripts/reset-server.sh` |
 | Diagnóstico de conexiones Tailscale | `./scripts/diagnostico-vpn.sh [dispositivo|email]` |
+| Backup del mundo | `./scripts/backup-world.sh` (rota los últimos 7 en `backups/`) |
+| Forzar AntiCheat*=0 | `./scripts/fix-anticheat.sh` |
 | Tests | `python3 -m unittest discover -s tests` |
 
 ## Admin vía Telegram
@@ -119,12 +121,19 @@ Con `/start` el bot muestra un menú para:
 - Arrancar, apagar y reiniciar el servidor
 - Guardar la partida
 
+Comandos:
+
+- `/start` — abre el menú
+- `/logs` — últimas líneas de log del servidor
+- `/servermsg <texto>` — anuncio a los jugadores conectados
+- `/help` — lista de comandos
+
 ## Seguridad
 
 - **Tailscale**: no hay puertos expuestos a Internet.
 - **Proxy Docker**: solo permite `_ping`, RCON y las operaciones
-  `json/start/stop/restart` sobre el contenedor de PZ. Cualquier otra ruta o
-  contenedor devuelve 403.
+  `json/logs/start/stop/restart` sobre el contenedor de PZ. Cualquier otra ruta
+  o contenedor devuelve 403.
 - **Bot**: corre como usuario no-root y valida todos los inputs.
 - **RCON**: lista blanca de comandos y validación de parámetros.
 - **Red interna**: bot y proxy comparten una red aislada de Tailscale.
@@ -136,7 +145,9 @@ Con `/start` el bot muestra un menú para:
 ├── .env.example          ← plantilla de configuración
 ├── scripts/
 │   ├── reset-server.sh   ← reiniciar mundo/personajes
-│   └── diagnostico-vpn.sh ← diagnóstico Tailscale/PZ
+│   ├── diagnostico-vpn.sh ← diagnóstico Tailscale/PZ
+│   ├── backup-world.sh   ← backup rotado de los saves
+│   └── fix-anticheat.sh  ← forzar AntiCheat*=0 en el .ini
 ├── bot/                  ← Telegram bot
 ├── proxy/                ← Docker socket proxy
 ├── tests/                ← tests unitarios

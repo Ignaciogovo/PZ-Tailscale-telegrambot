@@ -26,6 +26,7 @@ comparten otra red. El bot no tiene acceso directo al socket de Docker.
   - `GET /_ping`
   - `POST /rcon`
   - `GET /containers/<PZ_CONTAINER_NAME>/json`
+  - `GET /containers/<PZ_CONTAINER_NAME>/logs`
   - `POST /containers/<PZ_CONTAINER_NAME>/start|stop|restart`
 
   Cualquier otra ruta (volúmenes, imágenes, redes, exec, otros contenedores) se

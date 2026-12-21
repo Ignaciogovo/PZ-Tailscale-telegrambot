@@ -5,6 +5,7 @@ estado-docker.txt
 test-results.txt
 
 data/project-zomboid/
+backups/
 __pycache__/
 
 # Documentación y notas personales (solo en local)
