@@ -70,6 +70,30 @@ def _parse_players(response: str) -> list[dict]:
             })
     return players
 
+def _decode_docker_logs(raw: bytes) -> str:
+    out = []
+    i, n = 0, len(raw)
+    while i + 8 <= n and raw[i] in (0, 1, 2) and raw[i + 1:i + 4] == b"\x00\x00\x00":
+        size = int.from_bytes(raw[i + 4:i + 8], "big")
+        if i + 8 + size > n:
+            break
+        out.append(raw[i + 8:i + 8 + size].decode(errors="replace"))
+        i += 8 + size
+    text = "".join(out) if out else raw.decode(errors="replace")
+    return text.replace("\r", "")
+
+def get_server_logs(tail: int = 30) -> str:
+    try:
+        with httpx.Client(timeout=10) as c:
+            resp = c.get(f"{DOCKER_HOST}/containers/{PZ_CONTAINER}/logs",
+                         params={"stdout": 1, "stderr": 1, "tail": tail})
+        if resp.status_code == 200:
+            return _decode_docker_logs(resp.content)
+        logger.warning(f"logs proxy {resp.status_code}: {resp.text[:200]}")
+    except Exception as e:
+        logger.warning(f"logs proxy error: {e}")
+    raise ConnectionError("No se pudieron obtener los logs")
+
 def resolve_db_path() -> str:
     explicit = os.getenv("PZ_DB_PATH", PZ_DB_PATH)
     if explicit and os.path.isfile(explicit):

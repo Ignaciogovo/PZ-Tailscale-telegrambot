@@ -5,7 +5,7 @@ from telegram import Update
 from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
-from pz_rcon import get_players_fast, get_all_users, get_banned_steamids, get_user_info, set_role, remove_user, save_server, kick_player, ban_player, unban_player, get_container_status, start_container as pz_start, stop_container as pz_stop, restart_container as pz_restart, validate_username, validate_steam_id, validate_role
+from pz_rcon import get_players_fast, get_server_logs, rcon_call, get_all_users, get_banned_steamids, get_user_info, set_role, remove_user, save_server, kick_player, ban_player, unban_player, get_container_status, start_container as pz_start, stop_container as pz_stop, restart_container as pz_restart, validate_username, validate_steam_id, validate_role
 from keyboards import main_menu, players_menu, player_detail_menu, role_menu, confirm_menu
 
 logging.basicConfig(level=logging.INFO)
@@ -42,6 +42,47 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     online, status = await asyncio.to_thread(get_container_status)
     await update.message.reply_text(status_text(online, status), reply_markup=main_menu(online))
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not authorized(update):
+        await update.message.reply_text("⛔ No autorizado.")
+        return
+    await update.message.reply_text(
+        "Comandos:\n"
+        "/start — menú de administración\n"
+        "/logs — últimas líneas de log del servidor\n"
+        "/servermsg <texto> — anuncio a los jugadores conectados\n"
+        "/help — esta ayuda"
+    )
+
+async def logs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not authorized(update):
+        await update.message.reply_text("⛔ No autorizado.")
+        return
+    try:
+        logs = await asyncio.to_thread(get_server_logs, 30)
+    except ConnectionError as e:
+        await update.message.reply_text(f"❌ {e}")
+        return
+    text = logs.strip()[-3900:] or "(sin logs)"
+    await update.message.reply_text(f"📜 Últimos logs:\n{text}")
+
+async def servermsg_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not authorized(update):
+        await update.message.reply_text("⛔ No autorizado.")
+        return
+    text = " ".join(context.args or []).strip()
+    if not text:
+        await update.message.reply_text("Uso: /servermsg <mensaje>")
+        return
+    if len(text) > 180:
+        await update.message.reply_text("❌ Mensaje demasiado largo (máx. 180 caracteres)")
+        return
+    try:
+        await asyncio.to_thread(rcon_call, f"servermsg {text}")
+        await update.message.reply_text("📢 Mensaje enviado")
+    except ConnectionError as e:
+        await update.message.reply_text(f"❌ {e}")
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not authorized(update):
@@ -129,15 +170,20 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
             try:
                 connected = get_players_fast()
+                rcon_ok = True
             except ConnectionError:
                 connected = []
+                rcon_ok = False
             connected_names = {p["name"] for p in connected}
             banned_ids = get_banned_steamids()
             
             is_connected = username in connected_names
             is_banned = user_info["steamid"] in banned_ids
             
-            status = "🟢 ONLINE" if is_connected else "⚫ OFFLINE"
+            if rcon_ok:
+                status = "🟢 ONLINE" if is_connected else "⚫ OFFLINE"
+            else:
+                status = "❓ DESCONOCIDO (RCON caído)"
             ban_status = " 🚫 BANEADO" if is_banned else ""
             
             text = f"👤 {username.upper()}\n\n"
@@ -304,6 +350,9 @@ def main():
 
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler("logs", logs_cmd))
+    app.add_handler(CommandHandler("servermsg", servermsg_cmd))
     app.add_handler(CallbackQueryHandler(button_handler))
 
     logger.info("Bot iniciado")

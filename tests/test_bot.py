@@ -54,6 +54,15 @@ class TestValidators(unittest.TestCase):
             self.assertEqual(pz_rcon.get_players_fast(), [])
 
 
+class TestServerLogs(unittest.TestCase):
+    def test_decode_frames(self):
+        raw = b"\x01\x00\x00\x00\x00\x00\x00\x06line1\n\x02\x00\x00\x00\x00\x00\x00\x05err1\n"
+        self.assertEqual(pz_rcon._decode_docker_logs(raw), "line1\nerr1\n")
+
+    def test_decode_plain(self):
+        self.assertEqual(pz_rcon._decode_docker_logs(b"linea 1\r\nlinea 2\n"), "linea 1\nlinea 2\n")
+
+
 class TestResolveDbPath(unittest.TestCase):
     def test_finds_server_db(self):
         with tempfile.TemporaryDirectory() as d:
