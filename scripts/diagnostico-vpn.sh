@@ -24,7 +24,32 @@ if [ -z "$COMPOSE_FILE" ]; then
 fi
 
 COMPOSE_DIR="$(dirname "$COMPOSE_FILE")"
-DATA_DIR="$COMPOSE_DIR/data/project-zomboid"
+ENV_FILE="$COMPOSE_DIR/.env"
+
+env_get() {
+    local key="$1" default="$2" value=""
+    if [ -f "$ENV_FILE" ]; then
+        value=$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')
+    fi
+    echo "${value:-$default}"
+}
+
+TAILSCALE_HOSTNAME="${TAILSCALE_HOSTNAME:-$(env_get TAILSCALE_HOSTNAME project-zomboid)}"
+DEFAULT_PORT="${DEFAULT_PORT:-$(env_get DEFAULT_PORT 16261)}"
+
+# --- Ruta de datos del servidor ---
+DATA_DIR="${PZ_DATA_DIR:-}"
+if [ -z "$DATA_DIR" ]; then
+    DATA_LINE=$(grep -m1 'server-data:/project-zomboid-config' "$COMPOSE_FILE" | sed 's/^ *- //' | sed 's/:.*//')
+    if [ -z "$DATA_LINE" ]; then
+        DATA_LINE="./data/project-zomboid/server-data"
+    fi
+    if [[ "$DATA_LINE" = /* ]]; then
+        DATA_DIR="$DATA_LINE"
+    else
+        DATA_DIR="$COMPOSE_DIR/${DATA_LINE#./}"
+    fi
+fi
 
 # --- Argumento opcional: nombre del dispositivo o email ---
 ARG="${1:-}"
@@ -32,18 +57,17 @@ ARG="${1:-}"
 # --- 0. IP del servidor en Tailscale ---
 echo ""
 echo "== 0. IP del servidor en Tailscale =="
-SERVER_IP=$(docker compose -f "$COMPOSE_FILE" exec tailscale tailscale status 2>&1 \
-    | grep "project_projectz" \
-    | awk '{print $1}')
+SERVER_IP=$(docker compose -f "$COMPOSE_FILE" exec -T tailscale tailscale ip -4 2>/dev/null | head -1 || true)
 
 if [ -n "$SERVER_IP" ]; then
     echo "  IP del servidor: $SERVER_IP"
+    echo "  Hostname Tailscale: $TAILSCALE_HOSTNAME"
     echo ""
     echo "  DIRECCION A USAR EN PZ (copiar y enviar al amigo):"
     echo "    Opcion A (IP directa, funciona siempre):"
-    echo "      $SERVER_IP:16261"
+    echo "      $SERVER_IP:$DEFAULT_PORT"
     echo "    Opcion B (hostname, requiere MagicDNS activo):"
-    echo "      project_projectz:16261"
+    echo "      $TAILSCALE_HOSTNAME:$DEFAULT_PORT"
 else
     echo "  No se pudo obtener la IP del servidor."
     echo "  Ejecuta 'docker compose exec tailscale tailscale status' manualmente."
@@ -56,7 +80,7 @@ if [ -n "$ARG" ] && echo "$ARG" | grep -q "@"; then
     echo "  Filtrando por email: $ARG"
     echo ""
     echo "  --- Resultado ---"
-    MATCH=$(docker compose -f "$COMPOSE_FILE" exec tailscale tailscale status 2>&1 | grep -i "$ARG" || true)
+    MATCH=$(docker compose -f "$COMPOSE_FILE" exec -T tailscale tailscale status 2>&1 | grep -i "$ARG" || true)
     if [ -z "$MATCH" ]; then
         echo "  [!] DISPOSITIVO NO ENCONTRADO con email: $ARG"
         echo "      El amigo NO esta en tu tailnet. Posibles causas:"
@@ -81,7 +105,7 @@ if [ -n "$ARG" ] && echo "$ARG" | grep -q "@"; then
     fi
     DEV=""
 else
-    docker compose -f "$COMPOSE_FILE" exec tailscale tailscale status 2>&1
+    docker compose -f "$COMPOSE_FILE" exec -T tailscale tailscale status 2>&1
     DEV="$ARG"
 fi
 
@@ -89,13 +113,13 @@ fi
 if [ -n "$DEV" ]; then
     echo ""
     echo "== 2. Ping al dispositivo: $DEV =="
-    docker compose -f "$COMPOSE_FILE" exec tailscale tailscale ping "$DEV" 2>&1
+    docker compose -f "$COMPOSE_FILE" exec -T tailscale tailscale ping "$DEV" 2>&1
 else
     echo ""
     echo "== 2. Ping al amigo =="
-    if [ -n "$FRIEND_HOST" ]; then
+    if [ -n "${FRIEND_HOST:-}" ]; then
         echo "  Ping a $FRIEND_HOST:"
-        docker compose -f "$COMPOSE_FILE" exec tailscale tailscale ping "$FRIEND_HOST" 2>&1
+        docker compose -f "$COMPOSE_FILE" exec -T tailscale tailscale ping "$FRIEND_HOST" 2>&1
     else
         echo "  (omitido — pasar nombre o email del amigo como argumento)"
         echo "  Uso: $0 <nombre-dispositivo>"
@@ -126,7 +150,7 @@ echo ""
 echo "== 4. Historico de conexiones en logs de PZ =="
 if [ -n "${FRIEND_IP:-}" ]; then
     echo "  (filtrando por IP del amigo: $FRIEND_IP)"
-    grep -h -r -i "ConnectionManager" "$DATA_DIR/server-data/Logs/" 2>/dev/null \
+    grep -h -r -i "ConnectionManager" "$DATA_DIR/Logs/" 2>/dev/null \
         | grep -v AdvancedAnimator \
         | grep "$FRIEND_IP" \
         | tail -10 \
@@ -134,7 +158,7 @@ if [ -n "${FRIEND_IP:-}" ]; then
     echo ""
     echo "  Ultimas conexiones (todas):"
 fi
-grep -h -r -i "ConnectionManager" "$DATA_DIR/server-data/Logs/" 2>/dev/null \
+grep -h -r -i "ConnectionManager" "$DATA_DIR/Logs/" 2>/dev/null \
     | grep -v AdvancedAnimator \
     | tail -20 \
     || echo "(sin resultados)"
@@ -147,7 +171,7 @@ docker compose -f "$COMPOSE_FILE" logs tailscale --tail 50 2>&1 | tail -50
 # --- 6. Mods del servidor ---
 echo ""
 echo "== 6. Mods cargados en el servidor =="
-grep "^Mods=" "$DATA_DIR/server-data/Server/"*.ini 2>/dev/null \
+grep "^Mods=" "$DATA_DIR/Server/"*.ini 2>/dev/null \
     | sed 's/;/\n/g' | sed 's/Mods=//' | sed '/^$/d' \
     || echo "(no se pudo leer)"
 
@@ -158,7 +182,7 @@ echo "  PASOS PARA EL AMIGO (enviarle esto)"
 echo "========================================="
 if [ -n "${SERVER_IP:-}" ]; then
     echo "  1. Abre tu cliente de Tailscale"
-    echo "     - Debes ver 'project_projectz' en tu lista de dispositivos"
+    echo "     - Debes ver '$TAILSCALE_HOSTNAME' en tu lista de dispositivos"
     echo "     - Si NO lo ves: estas en otra tailnet. Deslogueate y entra con"
     echo "       la cuenta que te invitaron."
     echo ""
@@ -167,22 +191,22 @@ if [ -n "${SERVER_IP:-}" ]; then
     echo "     (si sale 'pong' → la VPN funciona bien)"
     echo ""
     echo "  3. En Project Zomboid, conecta a:"
-    echo "     $SERVER_IP:16261"
-    echo "     (usa esta IP, NO el nombre 'project_projectz')"
+    echo "     $SERVER_IP:$DEFAULT_PORT"
+    echo "     (usa esta IP, NO el nombre '$TAILSCALE_HOSTNAME')"
     echo ""
     echo "  4. Si sigue sin funcionar: prueba con el nombre"
-    echo "     project_projectz:16261"
+    echo "     $TAILSCALE_HOSTNAME:$DEFAULT_PORT"
     echo "     (si con IP funciona pero con nombre no → MagicDNS desactivado)"
 else
     echo "  1. Abre tu cliente de Tailscale"
-    echo "     - Debes ver 'project_projectz' en tu lista de dispositivos"
+    echo "     - Debes ver '$TAILSCALE_HOSTNAME' en tu lista de dispositivos"
     echo "     - Si NO lo ves: estas en otra tailnet"
     echo ""
     echo "  2. Abre cmd o PowerShell y ejecuta:"
-    echo "     tailscale ping project_projectz"
+    echo "     tailscale ping $TAILSCALE_HOSTNAME"
     echo ""
     echo "  3. En Project Zomboid, conecta a:"
-    echo "     project_projectz:16261"
+    echo "     $TAILSCALE_HOSTNAME:$DEFAULT_PORT"
     echo "     o la IP 100.x del servidor si la conoces"
 fi
 

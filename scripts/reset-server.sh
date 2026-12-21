@@ -159,15 +159,21 @@ echo "  ResetID anterior: $OLD_RESET"
 
 if [ "$OPTION" = "2" ]; then
     echo "[3/4] Borrando saves del mundo..."
-    rm -rf "$SAVE_WORLD"/*
-    echo "  Saves eliminados."
+    if [ -d "$SAVE_WORLD" ]; then
+        find "$SAVE_WORLD" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+        echo "  Saves eliminados."
+    else
+        echo "  Aviso: $SAVE_WORLD no existe, nada que borrar."
+    fi
 else
     echo "[3/4] Saves conservados (solo personajes)."
 fi
 
 NEW_RESET_ID=$((RANDOM * RANDOM % 2147483647 + 1))
 echo "[4/4] Nuevo ResetID: $NEW_RESET_ID"
-sed -i "s/^ResetID=.*/ResetID=$NEW_RESET_ID/" "$SERVER_INI"
+TMP_INI=$(mktemp)
+sed "s/^ResetID=.*/ResetID=$NEW_RESET_ID/" "$SERVER_INI" > "$TMP_INI"
+mv "$TMP_INI" "$SERVER_INI"
 
 echo ""
 echo "Arrancando servidor..."
