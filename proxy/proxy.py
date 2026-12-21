@@ -5,6 +5,7 @@ import logging
 import socket
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from http.client import HTTPConnection, OK
+from urllib.parse import urlsplit
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ ALLOWED_RCON_COMMANDS = {
     "adduser", "setaccesslevel", "removeuserfromwhitelist",
 }
 
-VALID_ROLES = {"admin", "moderator", "user", "observer", "gm"}
+VALID_ROLES = {"admin", "moderator", "overseer", "user", "observer", "gm"}
 
 RE_USERNAME = re.compile(r'^[a-zA-Z0-9_-]{1,32}$')
 RE_STEAM_ID = re.compile(r'^\d{17}$')
@@ -113,35 +114,33 @@ def docker_exec_rcon(command: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def extract_container_name(path: str) -> str | None:
-    match = re.search(r'/containers/([^/?]+)', path)
-    return match.group(1) if match else None
-
-
-def is_allowed(path: str) -> tuple[bool, str]:
-    if path == '/_ping' or path.endswith('/_ping'):
+def is_allowed(method: str, path: str) -> tuple[bool, str]:
+    clean = urlsplit(path).path.rstrip("/") or "/"
+    if method == "GET" and clean == "/_ping":
         return True, "Ping"
-    if path == '/rcon':
+    if method == "POST" and clean == "/rcon":
         return True, "RCON"
-    if path.endswith('/containers/json') or path.endswith('/containers'):
-        return True, "List"
-    container = extract_container_name(path)
-    if container:
-        if container == ALLOWED_CONTAINER:
-            return True, f"OK: {container}"
-        return False, f"Bloqueado: {container}"
-    return True, "General"
+    container_path = f"/containers/{ALLOWED_CONTAINER}"
+    if method == "GET" and clean == f"{container_path}/json":
+        return True, f"OK: {ALLOWED_CONTAINER}"
+    if method == "POST" and clean in (
+        f"{container_path}/start",
+        f"{container_path}/stop",
+        f"{container_path}/restart",
+    ):
+        return True, f"OK: {ALLOWED_CONTAINER}"
+    return False, f"Ruta no permitida: {method} {clean}"
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
     def handle_request(self):
-        allowed, reason = is_allowed(self.path)
+        allowed, reason = is_allowed(self.command, self.path)
         if not allowed:
             logger.warning(f"BLOQUEADO: {self.command} {self.path} - {reason}")
             self._send_json(403, {"message": f"Forbidden: {reason}"})
             return
 
-        if self.path == '/rcon' and self.command == 'POST':
+        if urlsplit(self.path).path == '/rcon' and self.command == 'POST':
             self._handle_rcon()
             return
 
