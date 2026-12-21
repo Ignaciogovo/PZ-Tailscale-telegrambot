@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
 
   # ==========================================================
@@ -7,8 +13,9 @@ services:
   tailscale:
     image: tailscale/tailscale:latest
     container_name: tailscale-project-zomboid
-    hostname: project_projectz
+    hostname: ${TAILSCALE_HOSTNAME:-project-zomboid}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
@@ -29,18 +36,19 @@ services:
 
   projectzomboid:
     image: indifferentbroccoli/projectzomboid-server-docker:latest
-    container_name: project-zomboid
+    container_name: ${PZ_CONTAINER_NAME:-project-zomboid}
     restart: unless-stopped
     stop_grace_period: 30s
+    logging: *default-logging
     env_file:
       - .env
     environment:
-      TZ: Europe/Madrid
+      TZ: ${TZ:-UTC}
     volumes:
       - ./data/project-zomboid/server-files:/project-zomboid
       - ./data/project-zomboid/server-data:/project-zomboid-config
     network_mode: "service:tailscale"
-    mem_limit: 5g
+    mem_limit: ${PZ_MEM_LIMIT:-5g}
     depends_on:
       - tailscale
 
@@ -52,11 +60,17 @@ services:
     build: ./proxy
     container_name: pz-docker-proxy
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
-      ALLOWED_CONTAINER: project-zomboid
+      ALLOWED_CONTAINER: ${PZ_CONTAINER_NAME:-project-zomboid}
       PROXY_PORT: "2375"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PROXY_PORT','2375')+'/_ping', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - pz-internal
 
@@ -68,9 +82,11 @@ services:
     build: ./bot
     container_name: pz-telegram-bot
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       - .env
     environment:
+      PZ_CONTAINER: ${PZ_CONTAINER_NAME:-project-zomboid}
       PZ_DB_PATH: /pz-data/db/${SERVER_NAME:-server-zomboid}.db
       DOCKER_HOST: http://docker-socket-proxy:2375
     volumes:
