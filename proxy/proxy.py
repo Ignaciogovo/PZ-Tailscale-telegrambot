@@ -121,7 +121,7 @@ def is_allowed(method: str, path: str) -> tuple[bool, str]:
     if method == "POST" and clean == "/rcon":
         return True, "RCON"
     container_path = f"/containers/{ALLOWED_CONTAINER}"
-    if method == "GET" and clean == f"{container_path}/json":
+    if method == "GET" and clean in (f"{container_path}/json", f"{container_path}/logs"):
         return True, f"OK: {ALLOWED_CONTAINER}"
     if method == "POST" and clean in (
         f"{container_path}/start",
