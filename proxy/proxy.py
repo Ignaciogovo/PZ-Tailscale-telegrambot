@@ -40,15 +40,30 @@ class UnixHTTPConnection(HTTPConnection):
         self.sock.connect(self.uds_path)
 
 
-def docker_request(method, path, body=None, timeout=30):
+def docker_request(method, path, body=None, timeout=30, raw=False):
     conn = UnixHTTPConnection(DOCKER_SOCKET, timeout=timeout)
     try:
         conn.request(method, path, body=body, headers={"Content-Type": "application/json"} if body else {})
         resp = conn.getresponse()
-        data = resp.read().decode(errors="replace")
-        return resp.status, data
+        data = resp.read()
+        if raw:
+            return resp.status, data
+        return resp.status, data.decode(errors="replace")
     finally:
         conn.close()
+
+
+def decode_exec_output(raw: bytes) -> str:
+    out = []
+    i, n = 0, len(raw)
+    while i + 8 <= n and raw[i] in (0, 1, 2) and raw[i + 1:i + 4] == b"\x00\x00\x00":
+        size = int.from_bytes(raw[i + 4:i + 8], "big")
+        if i + 8 + size > n:
+            break
+        out.append(raw[i + 8:i + 8 + size].decode(errors="replace"))
+        i += 8 + size
+    text = "".join(out) if out else raw.decode(errors="replace")
+    return text.replace("\r", "")
 
 
 def validate_rcon_command(command: str) -> tuple[bool, str]:
@@ -103,12 +118,28 @@ def docker_exec_rcon(command: str) -> tuple[bool, str]:
             return False, "exec create: sin Id"
 
         status, data = docker_request("POST", f"/exec/{exec_id}/start",
-            body=json.dumps({"Detach": False, "Tty": False}), timeout=30)
+            body=json.dumps({"Detach": False, "Tty": False}), timeout=60, raw=True)
         if status != 200:
             logger.warning(f"exec start falló: {status}")
             return False, f"exec start failed: {status}"
 
-        return True, data.strip()
+        output = decode_exec_output(data).strip()
+
+        status, info = docker_request("GET", f"/exec/{exec_id}/json")
+        exit_code = None
+        if status == 200:
+            try:
+                exit_code = json.loads(info).get("ExitCode")
+            except (json.JSONDecodeError, AttributeError):
+                exit_code = None
+        if exit_code is None:
+            logger.warning(f"exec inspect falló: {status}")
+            return False, f"exec inspect failed: {status}"
+        if exit_code != 0:
+            logger.warning(f"rcon-cli salió con código {exit_code}: {output[:200]}")
+            return False, f"rcon-cli exit {exit_code}: {output[:200]}"
+
+        return True, output
     except Exception as e:
         logger.error(f"docker_exec_rcon error: {e}")
         return False, str(e)
