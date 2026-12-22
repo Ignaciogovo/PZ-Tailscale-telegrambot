@@ -22,6 +22,43 @@ Telegram:
 - `TELEGRAM_CHAT_ID` — chat(s) autorizado(s), separados por coma
 - `TELEGRAM_ADMIN_IDS` — opcional; IDs de usuario autorizados (recomendado en grupos)
 
+## Apagado por inactividad
+
+El bot puede apagar el servidor si pasa un tiempo sin jugadores conectados.
+Se controla con estas variables en `.env` (ver `.env.example`):
+
+| Variable | Defecto | Descripción |
+|---|---|---|
+| `SERVER_IDLE_SHUTDOWN_ENABLED` | `false` | `true` activa el apagado automático |
+| `SERVER_IDLE_SHUTDOWN_MINUTES` | `30` | Minutos sin jugadores antes de apagar (5-1440) |
+| `SERVER_IDLE_CHECK_SECONDS` | `60` | Segundos entre comprobaciones (15-600) |
+
+Cómo funciona:
+
+- Cada `SERVER_IDLE_CHECK_SECONDS` comprueba el contenedor y los jugadores
+  por RCON. Si el servidor no está sano, RCON falla o la respuesta no es
+  válida, **no apaga** y reinicia el contador.
+- Al llegar a los minutos configurados espera 30 s, vuelve a comprobar
+  jugadores, ejecuta `save` y hace una última comprobación antes de pedir el
+  apagado ordenado (`stop`). Si algo falla, no apaga.
+- Tras el apagado verifica que el contenedor quedó parado y notifica por
+  Telegram a `TELEGRAM_CHAT_ID` (solo al apagar o si hay error). En la imagen
+  actual el apagado ordenado por SIGTERM termina con `ExitCode` 143; un 137
+  indica SIGKILL (parada forzada) y se registra como warning.
+- Tras un error espera un periodo completo antes de reintentar. Nunca usa
+  `kill`.
+- El estado vive en memoria: si el bot se reinicia, la cuenta empieza de cero.
+- Si un jugador entra entre la última comprobación y el `stop`, puede ser
+  desconectado. Es una limitación aceptada: PZ no permite bloquear el acceso
+  por RCON.
+- Los valores inválidos desactivan el monitor y registran un error al arrancar.
+
+Tras cambiar `.env` hay que recrear el bot:
+
+```bash
+docker compose up -d telegram-bot
+```
+
 ## Archivos de configuración
 
 Se generan automáticamente en `data/project-zomboid/server-data/Server/`:

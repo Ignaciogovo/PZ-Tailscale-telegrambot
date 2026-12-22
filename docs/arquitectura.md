@@ -15,7 +15,9 @@
   `ALLOWED_CONTAINER` (`PZ_CONTAINER_NAME`).
 - **telegram-bot**: bot Python (`bot/`) para administrar el servidor. Habla con
   PZ a través del proxy (RCON) y lee la base de datos SQLite del servidor en
-  modo solo lectura.
+  modo solo lectura. Incluye un monitor opcional de inactividad
+  (`bot/idle_shutdown.py`) que apaga el servidor de forma ordenada cuando pasa
+  el tiempo configurado sin jugadores.
 
 Red: `pz-internal` (bridge aislado) conecta bot y proxy. Tailscale y PZ
 comparten otra red. El bot no tiene acceso directo al socket de Docker.
@@ -38,6 +40,12 @@ comparten otra red. El bot no tiene acceso directo al socket de Docker.
   Steam ID, rol y contraseña.
 - **Bot**: valida usernames, Steam IDs y roles con regex. Solo atiende a
   `TELEGRAM_CHAT_ID` y, si está definido, a `TELEGRAM_ADMIN_IDS`.
+- **Apagado automático**: solo actúa si el contenedor devuelto por Docker
+  coincide con `PZ_CONTAINER`, está `running` y sano, y el parser estricto de
+  `players` valida cabecera y número de jugadores. Ante cualquier duda no
+  apaga. No usa `kill` (el proxy tampoco lo permite) y guarda con `save` antes
+  de `stop`. El proxy comprueba el código de salida real de `rcon-cli` y
+  demultiplexa la salida de `exec`.
 - **Roles válidos**: `admin`, `moderator`, `overseer`, `user`, `observer`, `gm`.
   El bot no permite kickear a `admin`, `moderator`, `overseer` ni `gm`.
 
@@ -63,6 +71,10 @@ y nombre de contenedor.
 python3 -m unittest discover -s tests
 ```
 
-- `tests/test_proxy.py`: lista blanca del proxy y validación RCON.
-- `tests/test_bot.py`: validadores, parseo de jugadores, resolución de la DB y
-  detección de RCON caído.
+- `tests/test_proxy.py`: lista blanca del proxy, validación RCON y salida de
+  `exec` (demultiplexado y código de salida).
+- `tests/test_bot.py`: validadores, parseo de jugadores (incluido el estricto),
+  resolución de la DB, estado/información del contenedor y detección de RCON
+  caído.
+- `tests/test_idle_shutdown.py`: configuración y máquina de estados del
+  apagado por inactividad con reloj y dependencias simulados.

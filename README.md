@@ -128,6 +128,13 @@ Comandos:
 - `/servermsg <texto>` — anuncio a los jugadores conectados
 - `/help` — lista de comandos
 
+## Apagado automático por inactividad
+
+Opcional y desactivado por defecto. Si se activa
+(`SERVER_IDLE_SHUTDOWN_ENABLED=true`), el bot apaga el servidor de forma
+ordenada tras `SERVER_IDLE_SHUTDOWN_MINUTES` minutos sin jugadores y avisa por
+Telegram. Ver detalles en `docs/configuracion.md`.
+
 ## Seguridad
 
 - **Tailscale**: no hay puertos expuestos a Internet.
