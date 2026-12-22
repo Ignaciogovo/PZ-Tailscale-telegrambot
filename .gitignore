@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 logs.txt
 logs*.txt
 estado-docker.txt
@@ -7,6 +9,12 @@ test-results.txt
 data/project-zomboid/
 backups/
 __pycache__/
+.venv/
+.pytest_cache/
+
+# Skills locales instaladas con autoskills
+.agents/
+skills-lock.json
 
 # Documentación y notas personales (solo en local)
 docs/server.ini

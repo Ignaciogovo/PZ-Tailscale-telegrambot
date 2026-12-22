@@ -1,0 +1,14 @@
+[project]
+name = "project-zomboid-server"
+version = "0.1.0"
+description = "Servidor de Project Zomboid con Tailscale y bot de Telegram"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["bot", "proxy"]
