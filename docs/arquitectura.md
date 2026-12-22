@@ -35,10 +35,11 @@ comparten otra red. El bot no tiene acceso directo al socket de Docker.
   rechaza con 403. El proxy necesita root para acceder al socket; el bot corre
   como usuario no-root (`botuser`).
 - **RCON**: el proxy valida cada comando contra una lista blanca
-  (`players`, `save`, `quit`, `servermsg`, `kickuser`, `banid`, `unbanid`,
-  `adduser`, `setaccesslevel`, `removeuserfromwhitelist`) y valida username,
-  Steam ID, rol y contraseña.
-- **Bot**: valida usernames, Steam IDs y roles con regex. Solo atiende a
+  (`players`, `save`, `servermsg`, `kickuser`, `banid`, `unbanid`,
+  `setaccesslevel`, `removeuserfromwhitelist`) con número exacto de argumentos
+  y valida username, Steam ID y rol. `quit` y `adduser` quedan fuera.
+- **Bot**: corre como usuario no-root, sin capacidades (`cap_drop: ALL`) y
+  recibe solo las variables de entorno que usa (no el `.env` completo).
   `TELEGRAM_CHAT_ID` y, si está definido, a `TELEGRAM_ADMIN_IDS`.
 - **Apagado automático**: solo actúa si el contenedor devuelto por Docker
   coincide con `PZ_CONTAINER`, está `running` y sano, y el parser estricto de

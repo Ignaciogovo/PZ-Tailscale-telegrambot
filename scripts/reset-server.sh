@@ -102,6 +102,13 @@ if [ -z "$SERVER_NAME" ]; then
     SERVER_NAME="server-zomboid"
 fi
 
+# SERVER_NAME se usa en rutas que luego se borran con rm -rf: validar que
+# es un nombre simple, sin separadores ni "..", antes de construir rutas.
+if ! echo "$SERVER_NAME" | grep -Eq '^[A-Za-z0-9_-]+$'; then
+    echo "Error: SERVER_NAME no válido: '$SERVER_NAME'"
+    exit 1
+fi
+
 # Si no encontramos .ini, construir ruta por defecto
 if [ -z "$SERVER_INI" ]; then
     SERVER_INI="$HOST_DATA_PATH/Server/$SERVER_NAME.ini"
@@ -151,7 +158,10 @@ fi
 # --- Ejecutar reset ---
 echo ""
 echo "[1/4] Deteniendo servidor..."
-cd "$COMPOSE_DIR" && docker compose stop projectzomboid
+if ! (cd "$COMPOSE_DIR" && docker compose stop projectzomboid); then
+    echo "Error: no se pudo detener el servidor; no se toca ningún save."
+    exit 1
+fi
 
 echo "[2/4] Leyendo ResetID actual..."
 OLD_RESET=$(grep "^ResetID=" "$SERVER_INI" | cut -d= -f2)

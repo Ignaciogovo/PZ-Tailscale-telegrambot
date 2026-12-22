@@ -71,6 +71,10 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - pz-internal
 
@@ -83,12 +87,24 @@ services:
     container_name: pz-telegram-bot
     restart: unless-stopped
     logging: *default-logging
-    env_file:
-      - .env
+    # Mínimo privilegio: el bot solo recibe las variables que usa, no todo
+    # el .env (que incluye contraseñas de admin/RCON del servidor).
     environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Define TELEGRAM_BOT_TOKEN en .env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?Define TELEGRAM_CHAT_ID en .env}
+      TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:-}
+      SERVER_NAME: ${SERVER_NAME:-server-zomboid}
       PZ_CONTAINER: ${PZ_CONTAINER_NAME:-project-zomboid}
       PZ_DB_PATH: /pz-data/db/${SERVER_NAME:-server-zomboid}.db
       DOCKER_HOST: http://docker-socket-proxy:2375
+      TZ: ${TZ:-UTC}
+      SERVER_IDLE_SHUTDOWN_ENABLED: ${SERVER_IDLE_SHUTDOWN_ENABLED:-false}
+      SERVER_IDLE_SHUTDOWN_MINUTES: ${SERVER_IDLE_SHUTDOWN_MINUTES:-30}
+      SERVER_IDLE_CHECK_SECONDS: ${SERVER_IDLE_CHECK_SECONDS:-60}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./data/project-zomboid/server-data:/pz-data:ro
     depends_on:

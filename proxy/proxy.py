@@ -3,9 +3,9 @@ import re
 import json
 import logging
 import socket
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.client import HTTPConnection, OK
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -17,10 +17,12 @@ DOCKER_SOCKET = "/var/run/docker.sock"
 RCON_CONFIG = "/home/steam/server/rcon.yml"
 MAX_COMMAND_LENGTH = 200
 
+# Solo los comandos que usa el bot. Fuera quit y adduser: el bot no los
+# necesita y adduser dejaba la contraseña en el log del proxy.
 ALLOWED_RCON_COMMANDS = {
-    "players", "save", "quit", "servermsg",
+    "players", "save", "servermsg",
     "kickuser", "banid", "unbanid",
-    "adduser", "setaccesslevel", "removeuserfromwhitelist",
+    "setaccesslevel", "removeuserfromwhitelist",
 }
 
 VALID_ROLES = {"admin", "moderator", "overseer", "user", "observer", "gm"}
@@ -38,6 +40,24 @@ class UnixHTTPConnection(HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.uds_path)
+
+
+def docker_timeout_for(path: str) -> int:
+    # stop/restart pueden tardar bastante (espera al apagado limpio).
+    # El bot pide stop con t=120 y espera 180 s: el proxy da margen sobre
+    # el t recibido para no cortar la petición mientras Docker aún apaga.
+    route = path.split("?", 1)[0]
+    if route.endswith(("/stop", "/restart")):
+        t = 30
+        if "?" in path:
+            try:
+                values = parse_qs(path.split("?", 1)[1]).get("t")
+                if values:
+                    t = int(values[0])
+            except ValueError:
+                t = 30
+        return min(300, max(55, t + 25))
+    return 30
 
 
 def docker_request(method, path, body=None, timeout=30, raw=False):
@@ -79,20 +99,18 @@ def validate_rcon_command(command: str) -> tuple[bool, str]:
     if base not in ALLOWED_RCON_COMMANDS:
         return False, f"Comando no permitido: {base}"
 
-    if base in ("kickuser", "removeuserfromwhitelist"):
-        if len(parts) < 2 or not RE_USERNAME.match(parts[1]):
-            return False, f"Username inválido para {base}"
-    elif base == "banid":
-        if len(parts) < 2 or not RE_STEAM_ID.match(parts[1]):
-            return False, "Steam ID inválido (17 dígitos)"
-    elif base == "unbanid":
-        if len(parts) < 2 or not RE_STEAM_ID.match(parts[1]):
-            return False, "Steam ID inválido (17 dígitos)"
-    elif base == "adduser":
-        if len(parts) < 3 or not RE_USERNAME.match(parts[1]):
-            return False, "Uso: adduser <username> <password>"
-        if len(parts[2]) < 4 or len(parts[2]) > 64:
-            return False, "Password debe tener 4-64 caracteres"
+    if base in ("players", "save"):
+        if len(parts) != 1:
+            return False, f"Uso: {base} (sin argumentos)"
+    elif base == "servermsg":
+        if len(parts) < 2:
+            return False, "Uso: servermsg <mensaje>"
+    elif base in ("kickuser", "removeuserfromwhitelist"):
+        if len(parts) != 2 or not RE_USERNAME.match(parts[1]):
+            return False, f"Uso: {base} <username>"
+    elif base in ("banid", "unbanid"):
+        if len(parts) != 2 or not RE_STEAM_ID.match(parts[1]):
+            return False, f"Uso: {base} <steam_id de 17 dígitos>"
     elif base == "setaccesslevel":
         if len(parts) != 3:
             return False, "Uso: setaccesslevel <username> <role>"
@@ -145,22 +163,33 @@ def docker_exec_rcon(command: str) -> tuple[bool, str]:
         return False, str(e)
 
 
+# Lista blanca exacta método+ruta: lo único que el bot necesita de la API
+# de Docker. Antes se permitía todo lo que no llevara /containers/<otro>,
+# incluido exec/archive/DELETE sobre el propio PZ y endpoints generales
+# como /build, /images/create o /volumes/create (= control del host).
+ALLOWED_ROUTES = {
+    ("GET", "/_ping"),
+    ("HEAD", "/_ping"),
+    ("POST", "/rcon"),
+    ("GET", f"/containers/{ALLOWED_CONTAINER}/json"),
+    ("GET", f"/containers/{ALLOWED_CONTAINER}/logs"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/start"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/stop"),
+    ("POST", f"/containers/{ALLOWED_CONTAINER}/restart"),
+}
+
+RE_VERSION_PREFIX = re.compile(r'^/v\d+\.\d+')
+
+
+def _route_path(path: str) -> str:
+    return RE_VERSION_PREFIX.sub('', path.split('?', 1)[0])
+
+
 def is_allowed(method: str, path: str) -> tuple[bool, str]:
-    clean = urlsplit(path).path.rstrip("/") or "/"
-    if method == "GET" and clean == "/_ping":
-        return True, "Ping"
-    if method == "POST" and clean == "/rcon":
-        return True, "RCON"
-    container_path = f"/containers/{ALLOWED_CONTAINER}"
-    if method == "GET" and clean in (f"{container_path}/json", f"{container_path}/logs"):
-        return True, f"OK: {ALLOWED_CONTAINER}"
-    if method == "POST" and clean in (
-        f"{container_path}/start",
-        f"{container_path}/stop",
-        f"{container_path}/restart",
-    ):
-        return True, f"OK: {ALLOWED_CONTAINER}"
-    return False, f"Ruta no permitida: {method} {clean}"
+    ruta = _route_path(path)
+    if (method, ruta) in ALLOWED_ROUTES:
+        return True, f"OK: {method} {ruta}"
+    return False, f"No está en la lista blanca: {method} {ruta}"
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
@@ -171,7 +200,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self._send_json(403, {"message": f"Forbidden: {reason}"})
             return
 
-        if urlsplit(self.path).path == '/rcon' and self.command == 'POST':
+        if _route_path(self.path) == '/rcon' and self.command == 'POST':
             self._handle_rcon()
             return
 
@@ -181,7 +210,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
             content_length = int(self.headers.get('Content-Length', 0))
             body = self.rfile.read(content_length).decode() if content_length > 0 else None
 
-            status, data = docker_request(self.command, self.path, body=body)
+            status, data = docker_request(self.command, self.path, body=body,
+                                          timeout=docker_timeout_for(self.path))
 
             self.send_response(status)
             self.send_header('Content-Type', 'application/json')
@@ -203,11 +233,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         command = body.get("command", "").strip()
         valid, msg = validate_rcon_command(command)
         if not valid:
-            logger.warning(f"RCON rechazado: {msg} | cmd={command!r}")
+            logger.warning(f"RCON rechazado: {msg}")
             self._send_json(400, {"message": msg})
             return
 
-        logger.info(f"RCON ejecutando: {command}")
+        logger.info(f"RCON ejecutando: {command.split()[0]}")
         ok, output = docker_exec_rcon(command)
         if ok:
             logger.info(f"RCON resultado: {output[:200]}")
@@ -234,9 +264,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
         logger.info(f"{self.client_address[0]} - {format % args}")
 
 
+def make_server(port: int = PROXY_PORT) -> ThreadingHTTPServer:
+    # Threading: una operación lenta (stop/restart, un RCON que tarda)
+    # no debe bloquear el resto de peticiones, p. ej. consultar el estado.
+    return ThreadingHTTPServer(('0.0.0.0', port), ProxyHandler)
+
+
 if __name__ == '__main__':
     logger.info(f"Iniciando proxy Docker en puerto {PROXY_PORT}")
     logger.info(f"Contenedor permitido: {ALLOWED_CONTAINER}")
     logger.info(f"RCON whitelist: {sorted(ALLOWED_RCON_COMMANDS)}")
-    server = HTTPServer(('0.0.0.0', PROXY_PORT), ProxyHandler)
-    server.serve_forever()
+    make_server().serve_forever()
