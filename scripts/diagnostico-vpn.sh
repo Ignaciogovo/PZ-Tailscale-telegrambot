@@ -40,14 +40,11 @@ DEFAULT_PORT="${DEFAULT_PORT:-$(env_get DEFAULT_PORT 16261)}"
 # --- Ruta de datos del servidor ---
 DATA_DIR="${PZ_DATA_DIR:-}"
 if [ -z "$DATA_DIR" ]; then
-    DATA_LINE=$(grep -m1 'server-data:/project-zomboid-config' "$COMPOSE_FILE" | sed 's/^ *- //' | sed 's/:.*//')
-    if [ -z "$DATA_LINE" ]; then
-        DATA_LINE="./data/project-zomboid/server-data"
-    fi
-    if [[ "$DATA_LINE" = /* ]]; then
-        DATA_DIR="$DATA_LINE"
+    DATA_ROOT="${PZ_DATA_ROOT:-$(env_get PZ_DATA_ROOT ./data/project-zomboid)}"
+    if [[ "$DATA_ROOT" = /* ]]; then
+        DATA_DIR="$DATA_ROOT/server-data"
     else
-        DATA_DIR="$COMPOSE_DIR/${DATA_LINE#./}"
+        DATA_DIR="$COMPOSE_DIR/${DATA_ROOT#./}/server-data"
     fi
 fi
 

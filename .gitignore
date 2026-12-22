@@ -25,3 +25,10 @@ docs/cambios-configuracion-partida.md
 docs/anticheat-y-skills.md
 AGENTS.md
 pendientes.md
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

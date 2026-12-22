@@ -48,34 +48,18 @@ if [ "$ROUTE_OK" != "s" ] && [ "$ROUTE_OK" != "S" ]; then
     COMPOSE_DIR="$(dirname "$COMPOSE_FILE")"
 fi
 
-# --- Parsear volume mount del host ---
-HOST_DATA_PATH=""
-
-# Método 1: docker compose config (resuelve rutas absolutas)
-if command -v docker &>/dev/null; then
-    HOST_DATA_PATH=$(docker compose -f "$COMPOSE_FILE" config --format json 2>/dev/null | \
-        jq -r '.services.projectzomboid.volumes[] | select(.target == "/project-zomboid-config") | .source' 2>/dev/null)
-    if [ -z "$HOST_DATA_PATH" ]; then
-        echo "  Aviso: docker compose config no pudo resolver rutas, usando fallback..."
-    fi
+# --- Ruta de datos del servidor ---
+DATA_ROOT="${PZ_DATA_ROOT:-}"
+if [ -z "$DATA_ROOT" ] && [ -f "$COMPOSE_DIR/.env" ]; then
+    DATA_ROOT=$(grep -E '^PZ_DATA_ROOT=' "$COMPOSE_DIR/.env" | tail -1 | cut -d= -f2- | tr -d '\r')
 fi
-
-# Método 2: grep por línea que contiene /project-zomboid-config (absoluta o relativa)
-if [ -z "$HOST_DATA_PATH" ]; then
-    HOST_DATA_PATH=$(grep -m1 '/project-zomboid-config' "$COMPOSE_FILE" | sed 's/^ *- //' | sed 's/:.*//')
+DATA_ROOT="${DATA_ROOT:-./data/project-zomboid}"
+if [[ "$DATA_ROOT" != /* ]]; then
+    DATA_ROOT="$COMPOSE_DIR/${DATA_ROOT#./}"
 fi
-
-# Método 3: grep por server-data (absoluta o relativa)
-if [ -z "$HOST_DATA_PATH" ]; then
-    HOST_DATA_PATH=$(grep -m1 'server-data:' "$COMPOSE_FILE" | sed 's/^ *- //' | sed 's/:.*//')
-    if [[ "$HOST_DATA_PATH" != /* ]]; then
-        HOST_DATA_PATH="$COMPOSE_DIR/$HOST_DATA_PATH"
-    fi
-fi
-
-if [ -z "$HOST_DATA_PATH" ]; then
-    echo "Error: No se pudo determinar la ruta de datos del servidor."
-    echo "  No se encontró '/project-zomboid-config' ni 'server-data:' en $COMPOSE_FILE"
+HOST_DATA_PATH="$DATA_ROOT/server-data"
+if [ ! -d "$HOST_DATA_PATH" ]; then
+    echo "Error: no existe la carpeta de datos del servidor: $HOST_DATA_PATH"
     exit 1
 fi
 HOST_DATA_PATH="$(realpath "$HOST_DATA_PATH")"

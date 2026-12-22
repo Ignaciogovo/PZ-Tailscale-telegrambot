@@ -1,5 +1,10 @@
 # Troubleshooting
 
+> Las rutas de datos de este documento usan el valor por defecto
+> `./data/project-zomboid`. Si has definido otro `PZ_DATA_ROOT` en `.env`,
+> sustituye esa ruta por el tuyo. Los scripts de `scripts/` lo leen
+> automáticamente.
+
 ## Servidor no arranca
 
 ```bash

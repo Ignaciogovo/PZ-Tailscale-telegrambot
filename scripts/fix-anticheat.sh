@@ -5,7 +5,6 @@ set -e
 # arrancar; ejecutar después de arrancar el servidor (o parado y reiniciar).
 COMPOSE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$COMPOSE_DIR/.env"
-COMPOSE_FILE="$COMPOSE_DIR/docker-compose.yml"
 
 SERVER_NAME=""
 if [ -f "$ENV_FILE" ]; then
@@ -13,11 +12,15 @@ if [ -f "$ENV_FILE" ]; then
 fi
 SERVER_NAME="${SERVER_NAME:-server-zomboid}"
 
-DATA_LINE=$(grep -m1 'server-data:/project-zomboid-config' "$COMPOSE_FILE" 2>/dev/null | sed 's/^ *- //' | sed 's/:.*//' || true)
-DATA_DIR="${DATA_LINE:-./data/project-zomboid/server-data}"
-if [[ "$DATA_DIR" != /* ]]; then
-    DATA_DIR="$COMPOSE_DIR/${DATA_DIR#./}"
+DATA_ROOT="${PZ_DATA_ROOT:-}"
+if [ -z "$DATA_ROOT" ] && [ -f "$ENV_FILE" ]; then
+    DATA_ROOT=$(grep -E '^PZ_DATA_ROOT=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')
 fi
+DATA_ROOT="${DATA_ROOT:-./data/project-zomboid}"
+if [[ "$DATA_ROOT" != /* ]]; then
+    DATA_ROOT="$COMPOSE_DIR/${DATA_ROOT#./}"
+fi
+DATA_DIR="$DATA_ROOT/server-data"
 
 INI="$DATA_DIR/Server/$SERVER_NAME.ini"
 if [ ! -f "$INI" ]; then

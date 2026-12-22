@@ -11,7 +11,8 @@ services:
   # ==========================================================
 
   tailscale:
-    image: tailscale/tailscale:latest
+    # Versión fijada en docker-compose.yml; ver "Actualizar" en README.md.
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
     container_name: tailscale-project-zomboid
     hostname: ${TAILSCALE_HOSTNAME:-project-zomboid}
     restart: unless-stopped
@@ -21,7 +22,7 @@ services:
       TS_USERSPACE: "false"
       TS_ACCEPT_DNS: "false"
     volumes:
-      - ./data/project-zomboid/tailscale:/var/lib/tailscale
+      - "${PZ_DATA_ROOT:-./data/project-zomboid}/tailscale:/var/lib/tailscale"
     devices:
       - /dev/net/tun:/dev/net/tun
     cap_add:
@@ -35,7 +36,8 @@ services:
   # ==========================================================
 
   projectzomboid:
-    image: indifferentbroccoli/projectzomboid-server-docker:latest
+    # Versión fijada en docker-compose.yml; ver "Actualizar" en README.md.
+    image: indifferentbroccoli/projectzomboid-server-docker:v1.3.1@sha256:5ad03692ff2d8f170ca6d2717a0d66102ee8286826317099452fba1a49ea0a45
     container_name: ${PZ_CONTAINER_NAME:-project-zomboid}
     restart: unless-stopped
     stop_grace_period: 30s
@@ -45,8 +47,8 @@ services:
     environment:
       TZ: ${TZ:-UTC}
     volumes:
-      - ./data/project-zomboid/server-files:/project-zomboid
-      - ./data/project-zomboid/server-data:/project-zomboid-config
+      - "${PZ_DATA_ROOT:-./data/project-zomboid}/server-files:/project-zomboid"
+      - "${PZ_DATA_ROOT:-./data/project-zomboid}/server-data:/project-zomboid-config"
     network_mode: "service:tailscale"
     mem_limit: ${PZ_MEM_LIMIT:-5g}
     depends_on:
@@ -106,7 +108,7 @@ services:
     security_opt:
       - no-new-privileges:true
     volumes:
-      - ./data/project-zomboid/server-data:/pz-data:ro
+      - "${PZ_DATA_ROOT:-./data/project-zomboid}/server-data:/pz-data:ro"
     depends_on:
       - projectzomboid
       - docker-socket-proxy

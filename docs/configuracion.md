@@ -15,8 +15,9 @@ Variables principales en `.env`:
 - `TZ` — zona horaria
 - `TAILSCALE_HOSTNAME` — hostname del contenedor Tailscale
 - `PZ_CONTAINER_NAME` — nombre del contenedor de Project Zomboid
+- `PZ_DATA_ROOT` — carpeta de datos persistentes (por defecto `./data/project-zomboid`; relativa al repo o absoluta)
 
-Telegram:
+Telegram (obligatorio para el bot):
 
 - `TELEGRAM_BOT_TOKEN` — token de @BotFather
 - `TELEGRAM_CHAT_ID` — chat(s) autorizado(s), separados por coma
@@ -61,7 +62,8 @@ docker compose up -d telegram-bot
 
 ## Archivos de configuración
 
-Se generan automáticamente en `data/project-zomboid/server-data/Server/`:
+Se generan automáticamente en `${PZ_DATA_ROOT}/server-data/Server/` (por
+defecto `./data/project-zomboid/server-data/Server/`):
 
 ### `<SERVER_NAME>.ini`
 
@@ -80,7 +82,8 @@ Se editan directamente mientras el servidor está detenido.
 La imagen de indifferentbroccoli **NO tiene variables de entorno para mods**.
 
 Los mods se configuran **manualmente** editando
-`data/project-zomboid/server-data/Server/<SERVER_NAME>.ini`:
+`${PZ_DATA_ROOT}/server-data/Server/<SERVER_NAME>.ini` (por defecto
+`./data/project-zomboid/server-data/Server/<SERVER_NAME>.ini`):
 
 ```ini
 Mods=FrameworkMod;GameplayMod
@@ -123,7 +126,8 @@ Ajusta `MEMORY_XMX_GB`, `MEMORY_XMS_GB` y `PZ_MEM_LIMIT` según la RAM del host:
 
 ## Actualizar servidor
 
-```bash
-docker compose pull
-docker compose up -d
-```
+Las imágenes de `tailscale/tailscale` y
+`indifferentbroccoli/projectzomboid-server-docker` están fijadas por tag y
+digest en `docker-compose.yml`. Para actualizar, cambiar de versión o volver a
+una versión anterior, sigue la sección
+[Mantenimiento](../README.md#mantenimiento) del README.
