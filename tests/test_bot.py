@@ -54,6 +54,77 @@ class TestValidators(unittest.TestCase):
             self.assertEqual(pz_rcon.get_players_fast(), [])
 
 
+class TestPlayersChecked(unittest.TestCase):
+    def test_zero_players(self):
+        self.assertEqual(pz_rcon.parse_players_checked("Players connected (0):\n"), [])
+
+    def test_two_players(self):
+        output = "Players connected (2):\n- Alice, 76561198000000001\nBob, 76561198000000002\n"
+        self.assertEqual(
+            pz_rcon.parse_players_checked(output),
+            [
+                {"name": "Alice", "steam_id": "76561198000000001"},
+                {"name": "Bob", "steam_id": "76561198000000002"},
+            ],
+        )
+
+    def test_invalid_outputs_raise(self):
+        for output in (
+            "",
+            "   ",
+            "Connection refused",
+            "Players connected (0):\n- Error, algo\n",
+            "Players connected (2):\n- Alice, 76561198000000001\n",
+            "Players connected (1):\n",
+            "Players connected (-1):\n",
+            None,
+        ):
+            with self.assertRaises(ConnectionError, msg=repr(output)):
+                pz_rcon.parse_players_checked(output)
+
+    def test_get_players_checked_none_raises(self):
+        with mock.patch.object(pz_rcon, "rcon_exec", return_value=None):
+            with self.assertRaises(ConnectionError):
+                pz_rcon.get_players_checked()
+
+    def test_get_players_checked_uses_strict_parser(self):
+        with mock.patch.object(pz_rcon, "rcon_exec", return_value="Players connected (0):\n"):
+            self.assertEqual(pz_rcon.get_players_checked(), [])
+
+
+class TestContainerInfo(unittest.TestCase):
+    def _info(self, payload):
+        return mock.patch.object(pz_rcon, "_docker_api", return_value=(True, payload))
+
+    def test_info_normalizes_name_and_exit_code(self):
+        payload = '{"Name": "/project-zomboid", "State": {"Status": "exited", "ExitCode": 0}}'
+        with self._info(payload):
+            info = pz_rcon.get_container_info()
+        self.assertEqual(info, {
+            "ok": True, "name": "project-zomboid", "status": "exited",
+            "health": "none", "exit_code": 0,
+        })
+
+    def test_info_health(self):
+        payload = '{"Name": "/project-zomboid", "State": {"Status": "running", "Health": {"Status": "unhealthy"}}}'
+        with self._info(payload):
+            info = pz_rcon.get_container_info()
+        self.assertEqual(info["health"], "unhealthy")
+
+    def test_info_not_found_and_parse_error(self):
+        with mock.patch.object(pz_rcon, "_docker_api", return_value=(False, "404 No such container")):
+            self.assertEqual(pz_rcon.get_container_info(), {"ok": False, "error": "not_found"})
+        with self._info("not json"):
+            self.assertEqual(pz_rcon.get_container_info(), {"ok": False, "error": "parse_error"})
+
+    def test_stop_uses_long_timeout(self):
+        with mock.patch.object(pz_rcon, "_docker_api", return_value=(True, "")) as api:
+            pz_rcon.stop_container()
+        _, kwargs = api.call_args
+        self.assertEqual(kwargs["params"]["t"], str(pz_rcon.STOP_TIMEOUT_SECONDS))
+        self.assertGreater(kwargs["timeout"], pz_rcon.STOP_TIMEOUT_SECONDS)
+
+
 class TestServerLogs(unittest.TestCase):
     def test_decode_frames(self):
         raw = b"\x01\x00\x00\x00\x00\x00\x00\x06line1\n\x02\x00\x00\x00\x00\x00\x00\x05err1\n"

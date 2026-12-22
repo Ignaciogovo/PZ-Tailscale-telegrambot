@@ -5,8 +5,9 @@ from telegram import Update
 from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
-from pz_rcon import get_players_fast, get_server_logs, rcon_call, get_all_users, get_banned_steamids, get_user_info, set_role, remove_user, save_server, kick_player, ban_player, unban_player, get_container_status, start_container as pz_start, stop_container as pz_stop, restart_container as pz_restart, validate_username, validate_steam_id, validate_role
+from pz_rcon import get_players_fast, get_players_checked, get_server_logs, rcon_call, get_all_users, get_banned_steamids, get_user_info, set_role, remove_user, save_server, kick_player, ban_player, unban_player, get_container_status, get_container_info, start_container as pz_start, stop_container as pz_stop, restart_container as pz_restart, validate_username, validate_steam_id, validate_role, PZ_CONTAINER, STOP_TIMEOUT_SECONDS
 from keyboards import main_menu, players_menu, player_detail_menu, role_menu, confirm_menu
+from idle_shutdown import IdleShutdown, load_config
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -340,6 +341,30 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             await safe_edit(query, f"Error: {e}", reply_markup=main_menu(online))
 
+async def _notify_chats(app, text):
+    for chat_id in ALLOWED_CHAT_IDS:
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text)
+        except Exception:
+            logger.warning("No se pudo notificar al chat %s", chat_id, exc_info=True)
+
+async def _post_init(app):
+    config = load_config(os.environ, logger)
+    if not config.enabled:
+        return
+    monitor = IdleShutdown(
+        config=config,
+        container_name=PZ_CONTAINER,
+        get_container_info=lambda: asyncio.to_thread(get_container_info),
+        get_players=lambda: asyncio.to_thread(get_players_checked),
+        save=lambda: asyncio.to_thread(save_server),
+        stop=lambda: asyncio.to_thread(pz_stop),
+        notify=lambda text: _notify_chats(app, text),
+        stop_timeout_seconds=STOP_TIMEOUT_SECONDS,
+        logger=logging.getLogger("idle_shutdown"),
+    )
+    app.create_task(monitor.run())
+
 def main():
     if not BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN no configurado")
@@ -348,7 +373,7 @@ def main():
         logger.error("TELEGRAM_CHAT_ID no configurado")
         return
 
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(_post_init).build()
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("logs", logs_cmd))

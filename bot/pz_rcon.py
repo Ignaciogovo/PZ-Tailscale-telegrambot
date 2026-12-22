@@ -13,6 +13,8 @@ PZ_CONTAINER = os.getenv("PZ_CONTAINER", "project-zomboid")
 DOCKER_HOST = os.getenv("DOCKER_HOST", "http://127.0.0.1:2375")
 
 VALID_ROLES = {"admin", "moderator", "overseer", "user", "observer", "gm"}
+STOP_TIMEOUT_SECONDS = 120
+_RE_PLAYERS_HEADER = re.compile(r"^Players connected \((\d+)\):$")
 
 def validate_username(username: str) -> bool:
     if not username or len(username) > 32:
@@ -69,6 +71,38 @@ def _parse_players(response: str) -> list[dict]:
                 "steam_id": parts[1].strip() if len(parts) > 1 else "unknown"
             })
     return players
+
+def parse_players_checked(response: str) -> list[dict]:
+    if not isinstance(response, str):
+        raise ConnectionError("salida RCON no válida")
+    lines = [line.strip() for line in response.replace("\r", "").split("\n") if line.strip()]
+    if not lines:
+        raise ConnectionError("salida RCON no válida")
+    header = _RE_PLAYERS_HEADER.match(lines[0])
+    if not header:
+        raise ConnectionError("salida RCON no válida")
+    expected = int(header.group(1))
+    players = []
+    for line in lines[1:]:
+        if line.startswith("-"):
+            line = line[1:].strip()
+        parts = line.split(",")
+        name = parts[0].strip()
+        if not name:
+            raise ConnectionError("salida RCON no válida")
+        players.append({
+            "name": name,
+            "steam_id": parts[1].strip() if len(parts) > 1 else "unknown",
+        })
+    if len(players) != expected:
+        raise ConnectionError("salida RCON no válida")
+    return players
+
+def get_players_checked() -> list[dict]:
+    result = rcon_exec("players", timeout=8)
+    if result is None:
+        raise ConnectionError("RCON no disponible")
+    return parse_players_checked(result)
 
 def _decode_docker_logs(raw: bytes) -> str:
     out = []
@@ -233,6 +267,24 @@ def get_container_status() -> tuple[bool, str]:
         return False, health
     return True, health
 
+def get_container_info() -> dict:
+    ok, output = _docker_api("get", f"/containers/{PZ_CONTAINER}/json")
+    if not ok:
+        return {"ok": False, "error": "not_found" if "No such" in output or "404" in output else f"error: {output}"}
+    try:
+        data = json.loads(output)
+        state = data.get("State") or {}
+        health = state.get("Health") or {}
+        return {
+            "ok": True,
+            "name": str(data.get("Name", "")).lstrip("/"),
+            "status": state.get("Status", "unknown"),
+            "health": health.get("Status", "none"),
+            "exit_code": state.get("ExitCode"),
+        }
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        return {"ok": False, "error": "parse_error"}
+
 def start_container() -> tuple[bool, str]:
     logger.info(f"Iniciando contenedor {PZ_CONTAINER}")
     ok, output = _docker_api("post", f"/containers/{PZ_CONTAINER}/start")
@@ -244,7 +296,9 @@ def start_container() -> tuple[bool, str]:
 
 def stop_container() -> tuple[bool, str]:
     logger.info(f"Deteniendo contenedor {PZ_CONTAINER}")
-    ok, output = _docker_api("post", f"/containers/{PZ_CONTAINER}/stop", params={"t": "30"}, timeout=60)
+    ok, output = _docker_api("post", f"/containers/{PZ_CONTAINER}/stop",
+                             params={"t": str(STOP_TIMEOUT_SECONDS)},
+                             timeout=STOP_TIMEOUT_SECONDS + 60)
     if ok:
         return True, "Servidor apagado."
     return False, f"Error: {output}"
