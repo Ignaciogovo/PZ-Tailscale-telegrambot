@@ -110,6 +110,10 @@ Cuando aparezca `*** SERVER STARTED ***`, el servidor está listo.
 | Forzar AntiCheat*=0 | `./scripts/fix-anticheat.sh` |
 | Tests | `python3 -m unittest discover -s tests` |
 
+Los tests usan solo la librería estándar (`unittest`). De forma opcional se
+puede usar `pytest` tras instalar las dependencias de desarrollo:
+`python3 -m pip install --group dev` y `python3 -m pytest`.
+
 ## Admin vía Telegram
 
 Con `/start` el bot muestra un menú para:
@@ -149,6 +153,7 @@ Telegram. Ver detalles en `docs/configuracion.md`.
 
 ```
 ├── docker-compose.yml    ← 4 servicios
+├── pyproject.toml        ← metadatos Python y configuración de tests
 ├── .env.example          ← plantilla de configuración
 ├── scripts/
 │   ├── reset-server.sh   ← reiniciar mundo/personajes
@@ -156,12 +161,15 @@ Telegram. Ver detalles en `docs/configuracion.md`.
 │   ├── backup-world.sh   ← backup rotado de los saves
 │   └── fix-anticheat.sh  ← forzar AntiCheat*=0 en el .ini
 ├── bot/                  ← Telegram bot
+│   └── .dockerignore     ← excluye cachés del build
 ├── proxy/                ← Docker socket proxy
 ├── tests/                ← tests unitarios
+├── pz-docker/            ← copia de referencia del upstream (no usada por Compose)
 └── docs/
     ├── configuracion.md
     ├── troubleshooting.md
-    └── arquitectura.md
+    ├── arquitectura.md
+    └── PROPUESTA_AUTO_SHUTDOWN_INACTIVIDAD.md
 ```
 
 ## Créditos

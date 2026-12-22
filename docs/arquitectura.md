@@ -71,6 +71,13 @@ y nombre de contenedor.
 python3 -m unittest discover -s tests
 ```
 
+Opcionalmente, con `pytest` (requiere instalar antes las dependencias de
+desarrollo con `python3 -m pip install --group dev`):
+
+```bash
+python3 -m pytest
+```
+
 - `tests/test_proxy.py`: lista blanca del proxy, validación RCON y salida de
   `exec` (demultiplexado y código de salida).
 - `tests/test_bot.py`: validadores, parseo de jugadores (incluido el estricto),
